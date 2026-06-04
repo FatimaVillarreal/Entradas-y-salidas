@@ -1,0 +1,231 @@
+#include <LiquidCrystal.h>
+
+// ---------------- LCD ----------------
+LiquidCrystal lcd(7, 6, 5, 4, 9, 8);
+
+// ---------------- LEDs ----------------
+const int LED_ENTRADA = 12;
+const int LED_SALIDA  = 13;
+
+// -------- SENSOR DERECHO = ENTRADA --------
+const int Trigger_entrada = 3;
+const int Echo_entrada    = 2;
+
+// -------- SENSOR IZQUIERDO = SALIDA --------
+const int Trigger_salida = 11;
+const int Echo_salida    = 10;
+
+// ---------------- CONTADORES ----------------
+int entradas = 0;
+int salidas  = 0;
+
+int personasDentro = 0;
+
+// -------- LIMITE DE PERSONAS --------
+const int LIMITE_PERSONAS = 10;
+
+// ---------------- AJUSTES ----------------
+const int UMBRAL_CM = 8;
+const int INTERVALO = 100;
+
+// ---------------- VARIABLES ----------------
+unsigned long tiempoAnterior = 0;
+
+int sensorEntrada = 0;
+int sensorSalida  = 0;
+
+int sensorEntradaAnterior = 0;
+int sensorSalidaAnterior  = 0;
+
+// ------------------------------------------------
+// FUNCION PARA MEDIR DISTANCIA
+// ------------------------------------------------
+float medirDistancia(int trigPin, int echoPin) {
+
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+
+  digitalWrite(trigPin, LOW);
+
+  long duracion = pulseIn(echoPin, HIGH, 30000);
+
+  if (duracion == 0) {
+    return 999;
+  }
+
+  return duracion * 0.01715;
+}
+
+// ------------------------------------------------
+// MOSTRAR DATOS EN LCD
+// ------------------------------------------------
+void mostrarLCD() {
+
+  lcd.clear();
+
+  lcd.setCursor(0, 0);
+  lcd.print("Dentro:");
+  lcd.print(personasDentro);
+
+  lcd.setCursor(0, 1);
+
+  // -------- ESTADOS DEL LUGAR --------
+  if (personasDentro == 0) {
+
+    lcd.print("LUGAR VACIO");
+
+  } else if (personasDentro >= LIMITE_PERSONAS) {
+
+    lcd.print("LUGAR LLENO");
+
+  } else {
+
+    lcd.print("DISPONIBLE");
+  }
+}
+
+// ------------------------------------------------
+// SETUP
+// ------------------------------------------------
+void setup() {
+
+  pinMode(LED_ENTRADA, OUTPUT);
+  pinMode(LED_SALIDA, OUTPUT);
+
+  pinMode(Trigger_entrada, OUTPUT);
+  pinMode(Echo_entrada, INPUT);
+
+  pinMode(Trigger_salida, OUTPUT);
+  pinMode(Echo_salida, INPUT);
+
+  lcd.begin(16, 2);
+  lcd.clear();
+
+  mostrarLCD();
+
+  Serial.begin(9600);
+
+  Serial.println("Sistema iniciado");
+}
+
+// ------------------------------------------------
+// LOOP
+// ------------------------------------------------
+void loop() {
+
+  unsigned long ahora = millis();
+
+  if (ahora - tiempoAnterior >= INTERVALO) {
+
+    tiempoAnterior = ahora;
+
+    // -------- SENSOR DERECHO --------
+    float distanciaEntrada =
+      medirDistancia(Trigger_entrada, Echo_entrada);
+
+    delay(40);
+
+    // -------- SENSOR IZQUIERDO --------
+    float distanciaSalida =
+      medirDistancia(Trigger_salida, Echo_salida);
+
+    // -------- DETECCION --------
+    sensorEntrada =
+      (distanciaEntrada < UMBRAL_CM) ? 1 : 0;
+
+    sensorSalida =
+      (distanciaSalida < UMBRAL_CM) ? 1 : 0;
+
+    // -------- LEDs --------
+    digitalWrite(LED_ENTRADA, sensorEntrada);
+    digitalWrite(LED_SALIDA, sensorSalida);
+
+    // -------- SERIAL --------
+    Serial.print("Entrada: ");
+    Serial.print(sensorEntrada);
+
+    Serial.print(" | Salida: ");
+    Serial.println(sensorSalida);
+
+    // ==================================================
+    // ENTRADA
+    // DERECHA -> IZQUIERDA
+    // ==================================================
+    if (sensorEntrada == 1 &&
+        sensorSalida == 0 &&
+        sensorEntradaAnterior == 0) {
+
+      // SOLO ENTRA SI NO ESTA LLENO
+      if (personasDentro < LIMITE_PERSONAS) {
+
+        entradas++;
+        personasDentro++;
+
+        lcd.clear();
+
+        lcd.setCursor(0, 0);
+        lcd.print(">> ENTRO");
+
+        lcd.setCursor(0, 1);
+        lcd.print("Dentro:");
+        lcd.print(personasDentro);
+
+        Serial.println("ENTRADA DETECTADA");
+
+      } else {
+
+        lcd.clear();
+
+        lcd.setCursor(0, 0);
+        lcd.print("LUGAR LLENO");
+
+        lcd.setCursor(0, 1);
+        lcd.print("NO INGRESAR");
+
+        Serial.println("LUGAR LLENO");
+      }
+
+      delay(1000);
+
+      mostrarLCD();
+    }
+
+    // ==================================================
+    // SALIDA
+    // IZQUIERDA -> DERECHA
+    // ==================================================
+    if (sensorSalida == 1 &&
+        sensorEntrada == 0 &&
+        sensorSalidaAnterior == 0) {
+
+      // EVITAR NEGATIVOS
+      if (personasDentro > 0) {
+
+        salidas++;
+        personasDentro--;
+
+        lcd.clear();
+
+        lcd.setCursor(0, 0);
+        lcd.print("<< SALIO");
+
+        lcd.setCursor(0, 1);
+        lcd.print("Dentro:");
+        lcd.print(personasDentro);
+
+        Serial.println("SALIDA DETECTADA");
+
+        delay(1000);
+
+        mostrarLCD();
+      }
+    }
+
+    // -------- GUARDAR ESTADOS --------
+    sensorEntradaAnterior = sensorEntrada;
+    sensorSalidaAnterior  = sensorSalida;
+  }
+}
